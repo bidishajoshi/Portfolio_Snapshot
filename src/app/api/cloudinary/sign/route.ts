@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireAdmin, UnauthorizedError } from "@/lib/supabase/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getCloudinary, cloudinaryFolderFor } from "@/lib/cloudinary/config";
+import {
+  getCloudinary,
+  getCloudinaryCredentials,
+  cloudinaryFolderFor,
+} from "@/lib/cloudinary/config";
 import { z } from "zod";
 
 const bodySchema = z.object({
@@ -52,20 +56,25 @@ export async function POST(request: Request) {
 
   // Primary: Cloudinary signed direct upload
   if (storageType === "cloudinary") {
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const apiKey = process.env.CLOUDINARY_API_KEY;
-    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+    const creds = getCloudinaryCredentials();
 
-    if (!cloudName || !apiKey || !apiSecret) {
+    if (!creds) {
+      const hasCloudName = Boolean(
+        (process.env.CLOUDINARY_CLOUD_NAME || process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "").trim()
+      );
+      const hasApiKey = Boolean((process.env.CLOUDINARY_API_KEY || "").trim());
+      const hasApiSecret = Boolean((process.env.CLOUDINARY_API_SECRET || "").trim());
+
       console.error("CLOUDINARY CONFIG ERROR: Missing credentials in environment variables", {
-        hasCloudName: !!cloudName,
-        hasApiKey: !!apiKey,
-        hasApiSecret: !!apiSecret,
+        hasCloudName,
+        hasApiKey,
+        hasApiSecret,
       });
+
       return NextResponse.json(
         {
           error: "Cloudinary configuration is incomplete on the server.",
-          details: `Missing: ${[!cloudName && "CLOUDINARY_CLOUD_NAME", !apiKey && "CLOUDINARY_API_KEY", !apiSecret && "CLOUDINARY_API_SECRET"].filter(Boolean).join(", ")}. Please configure these in your deployment settings.`,
+          details: `Missing: ${[!hasCloudName && "CLOUDINARY_CLOUD_NAME", !hasApiKey && "CLOUDINARY_API_KEY", !hasApiSecret && "CLOUDINARY_API_SECRET"].filter(Boolean).join(", ")}. Please configure these in your deployment settings.`,
         },
         { status: 500 }
       );
@@ -81,12 +90,12 @@ export async function POST(request: Request) {
         timestamp,
       };
 
-      const signature = cloudinary.utils.api_sign_request(paramsToSign, apiSecret);
+      const signature = cloudinary.utils.api_sign_request(paramsToSign, creds.apiSecret);
 
       console.log("CLOUDINARY SIGNATURE GENERATED SUCCESSFULLY:", {
         folder: cloudFolder,
         timestamp,
-        cloudName,
+        cloudName: creds.cloudName,
       });
 
       return NextResponse.json({
@@ -94,8 +103,8 @@ export async function POST(request: Request) {
         signature,
         timestamp,
         folder: cloudFolder,
-        apiKey,
-        cloudName,
+        apiKey: creds.apiKey,
+        cloudName: creds.cloudName,
       });
     } catch (err) {
       console.error("CLOUDINARY SIGNING EXCEPTION:", err);
