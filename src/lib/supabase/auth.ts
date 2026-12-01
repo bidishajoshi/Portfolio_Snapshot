@@ -14,6 +14,30 @@ export async function requireAdmin() {
   const cookieStore = await cookies();
   const adminCookie = cookieStore.get("admin_session")?.value;
 
+  // Fast-path when the server-issued httpOnly admin session cookie is present.
+  // This avoids redundant Supabase auth round-trips (especially when stale sb-*
+  // cookies exist while the Supabase project is paused or offline).
+  if (adminCookie === "true" || adminCookie === "authenticated") {
+    let fallbackSupabase: Awaited<ReturnType<typeof createClient>> | null = null;
+    try {
+      fallbackSupabase = await createClient();
+    } catch {
+      // Supabase offline
+    }
+    return {
+      user: {
+        id: "local-admin",
+        app_metadata: {},
+        user_metadata: {},
+        aud: "authenticated",
+        created_at: new Date().toISOString(),
+        email: "himalstha85@gmail.com",
+      } as unknown as User,
+      profile: { id: "local-admin", display_name: "Himal Shrestha (Admin)" },
+      supabase: fallbackSupabase!,
+    };
+  }
+
   try {
     const supabase = await createClient();
     const {
@@ -36,28 +60,6 @@ export async function requireAdmin() {
     }
   } catch {
     // Supabase auth error fallback
-  }
-
-  // Fallback if admin_session cookie is set (e.g., when Supabase is paused or offline)
-  if (adminCookie === "true" || adminCookie === "authenticated") {
-    let fallbackSupabase: Awaited<ReturnType<typeof createClient>> | null = null;
-    try {
-      fallbackSupabase = await createClient();
-    } catch {
-      // Supabase offline
-    }
-    return {
-      user: {
-        id: "local-admin",
-        app_metadata: {},
-        user_metadata: {},
-        aud: "authenticated",
-        created_at: new Date().toISOString(),
-        email: "himalstha85@gmail.com",
-      } as unknown as User,
-      profile: { id: "local-admin", display_name: "Himal Shrestha (Admin)" },
-      supabase: fallbackSupabase!,
-    };
   }
 
   throw new UnauthorizedError("You must be signed in.");

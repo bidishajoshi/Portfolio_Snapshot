@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 const loginSchema = z.object({
   email: z.string().email("Enter a valid email address."),
@@ -25,13 +25,32 @@ function isStudioAdmin(email: string): boolean {
   return STUDIO_ADMIN_EMAILS.includes(email.toLowerCase().trim());
 }
 
+async function shouldUseSecureCookie(): Promise<boolean> {
+  if (process.env.VERCEL === "1") return true;
+  try {
+    const headerStore = await headers();
+    const forwardedProto = headerStore.get("x-forwarded-proto");
+    if (forwardedProto) {
+      return forwardedProto.split(",")[0].trim() === "https";
+    }
+    const origin = headerStore.get("origin");
+    if (origin) {
+      return origin.startsWith("https://");
+    }
+  } catch {
+    // Fallback outside request context
+  }
+  return false;
+}
+
 async function setAdminCookie() {
   const cookieStore = await cookies();
+  const secure = await shouldUseSecureCookie();
   cookieStore.set("admin_session", "true", {
     path: "/",
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure,
     maxAge: 60 * 60 * 24 * 7, // 7 days
   });
 }

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { createTimedFetch } from "@/lib/supabase/fetch";
 
 const PUBLIC_ADMIN_PATHS = ["/admin/login"];
 
@@ -26,6 +27,9 @@ export async function proxy(request: NextRequest) {
     if (url && anonKey) {
       try {
         const supabase = createServerClient(url, anonKey, {
+          global: {
+            fetch: createTimedFetch(),
+          },
           cookies: {
             getAll() {
               return request.cookies.getAll();
