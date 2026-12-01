@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { createTimedFetch } from "@/lib/supabase/fetch";
 
 /**
  * Privileged Supabase client using the SERVICE ROLE key. This bypasses RLS
@@ -28,6 +29,9 @@ export function createAdminClient() {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+    },
+    global: {
+      fetch: createTimedFetch(),
     },
   });
 }
