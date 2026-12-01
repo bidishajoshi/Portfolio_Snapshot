@@ -55,6 +55,7 @@ export function GalleryManager({ records, categories }: GalleryManagerProps) {
             </p>
           </div>
           <button
+            type="button"
             onClick={() => setShowUploader((prev) => !prev)}
             className="text-xs text-cyan-glow hover:underline"
           >
@@ -66,8 +67,10 @@ export function GalleryManager({ records, categories }: GalleryManagerProps) {
           <div className="pt-4">
             <MediaUploader
               folder="photo"
-              onUploaded={() => {
-                window.location.reload();
+              onBatchComplete={(uploaded) => {
+                if (uploaded.length > 0) {
+                  window.location.reload();
+                }
               }}
             />
           </div>

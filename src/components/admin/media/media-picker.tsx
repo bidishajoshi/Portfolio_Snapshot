@@ -107,6 +107,7 @@ export function MediaPicker({
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <div className="flex gap-1">
             <button
+              type="button"
               onClick={() => setTab("browse")}
               className={cn(
                 "px-3 py-1.5 text-sm rounded-sm",
@@ -116,6 +117,7 @@ export function MediaPicker({
               Add Photos
             </button>
             <button
+              type="button"
               onClick={() => setTab("upload")}
               className={cn(
                 "flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-sm",
@@ -125,7 +127,7 @@ export function MediaPicker({
               <UploadCloud size={14} /> Upload New
             </button>
           </div>
-          <button onClick={onClose} className="text-stone hover:text-ivory">
+          <button type="button" onClick={onClose} aria-label="Close media picker" className="text-stone hover:text-ivory">
             <X size={18} />
           </button>
         </div>
@@ -157,6 +159,7 @@ export function MediaPicker({
                   const checked = selectedIds.has(item.id);
                   return (
                     <button
+                      type="button"
                       key={item.id}
                       onClick={() => toggle(item)}
                       className={cn(
@@ -214,7 +217,11 @@ export function MediaPicker({
                   next.set(media.id, media);
                   return next;
                 });
-                setTab("browse");
+              }}
+              onBatchComplete={(uploaded) => {
+                if (uploaded.length > 0) {
+                  setTab("browse");
+                }
               }}
             />
           </div>
