@@ -8,6 +8,58 @@ import { generateUniqueSlug } from "@/lib/utils/slug";
 import { getCloudinary } from "@/lib/cloudinary/config";
 import type { Media, MediaFolder, MediaKind } from "@/types/database";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
+interface CloudinaryResourceItem {
+  public_id: string;
+  format?: string;
+  version?: number | string;
+  resource_type?: string;
+  created_at?: string;
+  bytes?: number;
+  width?: number;
+  height?: number;
+  duration?: number;
+  secure_url?: string;
+  display_name?: string;
+  tags?: string[];
+}
+
+function mapCloudinaryResourceToMedia(r: CloudinaryResourceItem): Media {
+  const segments = r.public_id.split("/");
+  const folderFromId = (segments.length > 1 ? segments[1] : "photo") as MediaFolder;
+  const rawName = r.display_name || segments[segments.length - 1] || "Untitled";
+  const cleanTitle = rawName.replace(/[_-]+/g, " ");
+  const kind: MediaKind = r.resource_type === "video" ? "video" : "image";
+
+  return {
+    id: r.public_id,
+    kind,
+    folder: folderFromId,
+    title: cleanTitle,
+    slug: rawName,
+    alt_text: null,
+    cloudinary_public_id: r.public_id,
+    cloudinary_version: r.version ? String(r.version) : null,
+    format: r.format || (kind === "video" ? "mp4" : "jpg"),
+    bytes: r.bytes || 0,
+    width: r.width || null,
+    height: r.height || null,
+    duration: r.duration || null,
+    tags: Array.isArray(r.tags) ? r.tags : [],
+    archived: false,
+    created_at: r.created_at || new Date().toISOString(),
+    updated_at: r.created_at || new Date().toISOString(),
+    public_id: r.public_id,
+    secure_url: r.secure_url || "",
+    resource_type: kind,
+  };
+}
+
 export interface MediaSearchParams {
   query?: string;
   folder?: MediaFolder;
@@ -46,64 +98,44 @@ export async function searchMedia(params: MediaSearchParams) {
     console.warn("searchMedia Supabase error, falling back to Cloudinary:", err);
   }
 
-  // Fallback to Cloudinary API so all uploaded photos show up even when Supabase is paused or offline
+  // Fallback to Cloudinary API so uploaded photos and videos appear even when Supabase is paused/offline
   try {
     const cloudinary = getCloudinary();
     const prefix = parsed.folder ? `dr-dslr/${parsed.folder}` : "dr-dslr";
+    const resourceTypes: MediaKind[] = parsed.kind
+      ? [parsed.kind]
+      : ["image", "video"];
 
-    interface CloudinaryResourceItem {
-      public_id: string;
-      format?: string;
-      version?: number | string;
-      resource_type?: string;
-      created_at?: string;
-      bytes?: number;
-      width?: number;
-      height?: number;
-      secure_url?: string;
-      display_name?: string;
-      asset_folder?: string;
-    }
+    const responses = await Promise.all(
+      resourceTypes.map((resourceType) =>
+        cloudinary.api
+          .resources({
+            type: "upload",
+            resource_type: resourceType,
+            prefix,
+            max_results: parsed.pageSize || 60,
+            direction: "desc",
+          })
+          .catch(() => ({ resources: [] as CloudinaryResourceItem[] }))
+      )
+    );
 
-    const result = await cloudinary.api.resources({
-      type: "upload",
-      prefix,
-      max_results: parsed.pageSize || 60,
-    });
+    const combined = responses.flatMap(
+      (res) => (Array.isArray(res?.resources) ? res.resources : []) as CloudinaryResourceItem[]
+    );
 
-    if (result && Array.isArray(result.resources) && result.resources.length > 0) {
-      const items: Media[] = (result.resources as CloudinaryResourceItem[]).map((r) => {
-        const segments = r.public_id.split("/");
-        const folderFromId = (segments.length > 1 ? segments[1] : "photo") as MediaFolder;
-        const rawName = r.display_name || segments[segments.length - 1] || "Untitled";
-        const cleanTitle = rawName.replace(/[_-]+/g, " ");
-
-        return {
-          id: r.public_id,
-          kind: (r.resource_type === "video" ? "video" : "image") as MediaKind,
-          folder: folderFromId,
-          title: cleanTitle,
-          slug: rawName,
-          alt_text: null,
-          cloudinary_public_id: r.public_id,
-          cloudinary_version: r.version ? String(r.version) : null,
-          format: r.format || "jpg",
-          bytes: r.bytes || 0,
-          width: r.width || null,
-          height: r.height || null,
-          duration: null,
-          tags: [],
-          archived: false,
-          created_at: r.created_at || new Date().toISOString(),
-          updated_at: r.created_at || new Date().toISOString(),
-          public_id: r.public_id,
-          secure_url: r.secure_url || "",
-          resource_type: (r.resource_type === "video" ? "video" : "image"),
-        };
-      });
+    if (combined.length > 0) {
+      const items = combined
+        .map(mapCloudinaryResourceToMedia)
+        .sort(
+          (a, b) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
 
       const filtered = parsed.query
-        ? items.filter((it) => it.title.toLowerCase().includes(parsed.query!.toLowerCase()))
+        ? items.filter((it) =>
+            it.title.toLowerCase().includes(parsed.query!.toLowerCase())
+          )
         : items;
 
       return { items: filtered, total: filtered.length };
@@ -122,6 +154,10 @@ export async function renameMedia(input: {
   tags?: string[];
 }) {
   await requireAdmin();
+  if (!isUuid(input.id)) {
+    throw new Error("Editing metadata requires Supabase database connectivity.");
+  }
+
   const parsed = renameMediaSchema.parse(input);
   const supabase = createAdminClient();
 
@@ -151,6 +187,10 @@ export async function renameMedia(input: {
  */
 export async function getMediaReferences(mediaId: string) {
   await requireAdmin();
+  if (!isUuid(mediaId)) {
+    return [];
+  }
+
   const supabase = createAdminClient();
 
   try {
@@ -217,8 +257,11 @@ export async function getMediaReferences(mediaId: string) {
 
 export async function archiveMedia(mediaId: string) {
   await requireAdmin();
-  const supabase = createAdminClient();
+  if (!isUuid(mediaId)) {
+    throw new Error("Archiving media requires Supabase database connectivity.");
+  }
 
+  const supabase = createAdminClient();
   const { error } = await supabase.from("media").update({ archived: true }).eq("id", mediaId);
   if (error) throw new Error(error.message);
 
@@ -227,8 +270,11 @@ export async function archiveMedia(mediaId: string) {
 
 export async function restoreMedia(mediaId: string) {
   await requireAdmin();
-  const supabase = createAdminClient();
+  if (!isUuid(mediaId)) {
+    throw new Error("Restoring archived media requires Supabase database connectivity.");
+  }
 
+  const supabase = createAdminClient();
   const { error } = await supabase.from("media").update({ archived: false }).eq("id", mediaId);
   if (error) throw new Error(error.message);
 
@@ -244,33 +290,54 @@ export async function restoreMedia(mediaId: string) {
 export async function deleteMedia(mediaId: string) {
   await requireAdmin();
 
-  const references = await getMediaReferences(mediaId);
-  if (references.length > 0) {
-    throw new Error(
-      `This photo is used in ${references.length} place(s). Remove those uses first, or archive it instead of deleting.`
-    );
+  const uuidRecord = isUuid(mediaId);
+  if (uuidRecord) {
+    const references = await getMediaReferences(mediaId);
+    if (references.length > 0) {
+      throw new Error(
+        `This photo is used in ${references.length} place(s). Remove those uses first, or archive it instead of deleting.`
+      );
+    }
   }
 
   try {
     const supabase = createAdminClient();
-    const { data: media } = await supabase
-      .from("media")
-      .select("cloudinary_public_id, kind")
-      .eq("id", mediaId)
-      .single();
+    let cloudinaryPublicId = mediaId;
+    let kind: MediaKind = "image";
 
-    const cloudinaryPublicId = media?.cloudinary_public_id || mediaId;
-    const kind = media?.kind || "image";
+    if (uuidRecord) {
+      const { data: media } = await supabase
+        .from("media")
+        .select("cloudinary_public_id, kind")
+        .eq("id", mediaId)
+        .maybeSingle();
+
+      if (media?.cloudinary_public_id) {
+        cloudinaryPublicId = media.cloudinary_public_id;
+      }
+      if (media?.kind === "video") {
+        kind = "video";
+      }
+    }
 
     const cloudinary = getCloudinary();
-    await cloudinary.uploader.destroy(cloudinaryPublicId, {
-      resource_type: kind === "video" ? "video" : "image",
+    const destroyRes = await cloudinary.uploader.destroy(cloudinaryPublicId, {
+      resource_type: kind,
     });
 
-    await supabase.from("media").delete().eq("id", mediaId);
+    // If Cloudinary-only fallback ID was a video, retry destroy with resource_type: "video"
+    if (!uuidRecord && destroyRes?.result === "not found") {
+      await cloudinary.uploader.destroy(cloudinaryPublicId, {
+        resource_type: "video",
+      });
+    }
+
+    if (uuidRecord) {
+      await supabase.from("media").delete().eq("id", mediaId);
+    }
   } catch (err) {
     console.error("deleteMedia error:", err);
-    throw new Error(err instanceof Error ? err.message : "Failed to delete photo");
+    throw new Error(err instanceof Error ? err.message : "Failed to delete media");
   }
 
   revalidatePath("/admin/media");

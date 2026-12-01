@@ -80,6 +80,7 @@ export function MediaGrid({ refreshKey }: { refreshKey?: number }) {
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {FOLDER_TABS.map((tab) => (
           <button
+            type="button"
             key={tab.key}
             onClick={() => setFolder(tab.key)}
             className={cn(
@@ -119,6 +120,7 @@ export function MediaGrid({ refreshKey }: { refreshKey?: number }) {
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
         {items.map((item) => (
           <button
+            type="button"
             key={item.id}
             onClick={() => setSelected(item)}
             className="group relative aspect-square rounded-sm overflow-hidden bg-surface border border-border hover:border-gold transition-colors"
