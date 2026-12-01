@@ -1,8 +1,14 @@
-import { MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB, isAllowedMediaFile } from "@/lib/validation/media";
+import {
+  MAX_FILE_SIZE_BYTES,
+  MAX_FILE_SIZE_MB,
+  isAllowedMediaFile,
+  inferMediaKind,
+} from "@/lib/validation/media";
 import type { MediaFolder, Media } from "@/types/database";
 
 export interface UploadResult {
   media: Media;
+  warning?: string;
 }
 
 export interface ProgressDetail {
@@ -52,6 +58,29 @@ interface CloudinaryUploadResponse {
   message?: string;
 }
 
+const BITMAP_PROBE_MAX_BYTES = 20 * 1024 * 1024; // Avoid decoding >20 MB images in browser RAM
+
+export function extractErrorMessage(raw: string, fallback: string, status?: number): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return status ? `${fallback} (HTTP ${status})` : fallback;
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as { details?: string; error?: string; message?: string };
+    const candidate = parsed.details || parsed.error || parsed.message;
+    if (candidate && candidate.trim()) return candidate.trim();
+  } catch {
+    // Non-JSON payload
+  }
+
+  if (trimmed.startsWith("<!") || trimmed.startsWith("<html")) {
+    return status ? `${fallback} (HTTP ${status})` : fallback;
+  }
+
+  return trimmed.slice(0, 200);
+}
+
 /**
  * Uploads a single file directly from the browser to Cloudinary (or Supabase Storage fallback).
  * File bytes stream directly from client to storage without passing through the Next.js server.
@@ -77,16 +106,17 @@ export async function uploadFileToCloudinary(
 
   if (!isAllowedMediaFile(file.name, file.type)) {
     throw new Error(
-      "Unsupported format (allowed: JPG, PNG, WebP, HEIC, TIFF, AVIF, MP4, MOV)"
+      "Unsupported format (allowed: JPG, PNG, WebP, HEIC, TIFF, AVIF, MP4, MOV, WebM)"
     );
   }
 
-  const kind: "image" | "video" = file.type.startsWith("video/") ? "video" : "image";
+  const kind = inferMediaKind(file.name, file.type);
 
-  // Measure natural dimensions client-side if possible
+  // Measure natural dimensions client-side only for reasonably sized images;
+  // Cloudinary extracts exact dimensions for high-res DSLR originals server-side.
   let naturalWidth: number | undefined;
   let naturalHeight: number | undefined;
-  if (kind === "image" && typeof window !== "undefined") {
+  if (kind === "image" && file.size <= BITMAP_PROBE_MAX_BYTES && typeof window !== "undefined") {
     try {
       if ("createImageBitmap" in window) {
         const bmp = await createImageBitmap(file);
@@ -95,7 +125,7 @@ export async function uploadFileToCloudinary(
         bmp.close();
       }
     } catch {
-      // Non-fatal if dimension extraction fails
+      // Non-fatal if dimension extraction fails (e.g. HEIC/TIFF in some browsers)
     }
   }
 
@@ -104,13 +134,14 @@ export async function uploadFileToCloudinary(
   try {
     signRes = await fetch("/api/cloudinary/sign", {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         folder: opts.folder,
         filename: file.name,
-        contentType: file.type || "image/jpeg",
+        contentType: file.type || (kind === "video" ? "video/mp4" : "image/jpeg"),
         storageType: "cloudinary",
       }),
     });
@@ -120,13 +151,17 @@ export async function uploadFileToCloudinary(
   }
 
   if (!signRes.ok) {
-    const body = await signRes.json().catch(() => ({}));
-    console.error("UPLOAD SIGN FAILED:", { status: signRes.status, body });
+    const raw = await signRes.text().catch(() => "");
+    console.error("UPLOAD SIGN FAILED:", { status: signRes.status, raw: raw.slice(0, 300) });
     if (signRes.status === 401) {
-      throw new Error("You must be logged in as admin to upload files.");
+      throw new Error("Your admin session has expired. Please sign in again to upload files.");
     }
     throw new Error(
-      body.details || body.error || "Could not initialize upload authorization on the server."
+      extractErrorMessage(
+        raw,
+        "Could not initialize upload authorization on the server.",
+        signRes.status
+      )
     );
   }
 
@@ -183,14 +218,19 @@ export async function uploadFileToCloudinary(
           resolve(response);
         } else {
           console.error("CLOUDINARY DIRECT UPLOAD REJECTED:", xhr.status, response);
-          const msg = response.error?.message || response.message || `Upload failed with status HTTP ${xhr.status}.`;
+          const msg =
+            response.error?.message ||
+            response.message ||
+            `Upload failed with status HTTP ${xhr.status}.`;
           reject(new Error(msg));
         }
       };
 
       xhr.onerror = () => {
         console.error("CLOUDINARY NETWORK ERROR");
-        reject(new Error("Network connection error while uploading to Cloudinary. Check your internet connection."));
+        reject(
+          new Error("Network connection error while uploading to Cloudinary. Check your internet connection.")
+        );
       };
 
       xhr.ontimeout = () => {
@@ -214,6 +254,7 @@ export async function uploadFileToCloudinary(
     try {
       confirmRes = await fetch("/api/cloudinary/confirm", {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
         },
@@ -223,7 +264,7 @@ export async function uploadFileToCloudinary(
           publicId: uploadResult.public_id,
           secureUrl: uploadResult.secure_url,
           resourceType: uploadResult.resource_type || resourceType,
-          format: uploadResult.format || file.name.split(".").pop()?.toLowerCase() || "jpg",
+          format: uploadResult.format || file.name.split(".").pop()?.toLowerCase() || (kind === "video" ? "mp4" : "jpg"),
           bytes: uploadResult.bytes || file.size,
           width: uploadResult.width || naturalWidth,
           height: uploadResult.height || naturalHeight,
@@ -241,21 +282,18 @@ export async function uploadFileToCloudinary(
     }
 
     if (!confirmRes.ok) {
-      const raw = await confirmRes.text();
-      let body: { details?: string; error?: string } = {};
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        // raw string
-      }
-      console.error("CONFIRM API FAILED:", { status: confirmRes.status, body, raw });
+      const raw = await confirmRes.text().catch(() => "");
+      console.error("CONFIRM API FAILED:", { status: confirmRes.status, raw: raw.slice(0, 300) });
       throw new Error(
-        body.details || body.error || raw || "Failed to save photo record after upload."
+        extractErrorMessage(raw, "Failed to save photo record after upload.", confirmRes.status)
       );
     }
 
-    const saved = await confirmRes.json();
-    return { media: saved.media || saved };
+    const saved = (await confirmRes.json()) as { media?: Media; warning?: string };
+    return {
+      media: saved.media || (saved as unknown as Media),
+      warning: saved.warning,
+    };
   }
 
   // Step 2B: Supabase Storage fallback
@@ -264,7 +302,7 @@ export async function uploadFileToCloudinary(
     xhr.open("PUT", sign.signedUrl);
     xhr.timeout = 0;
 
-    const contentType = file.type || "image/jpeg";
+    const contentType = file.type || (kind === "video" ? "video/mp4" : "image/jpeg");
     xhr.setRequestHeader("Content-Type", contentType);
 
     xhr.upload.onprogress = (e) => {
@@ -301,6 +339,7 @@ export async function uploadFileToCloudinary(
 
   const confirmRes = await fetch("/api/cloudinary/confirm", {
     method: "POST",
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
     },
@@ -316,25 +355,22 @@ export async function uploadFileToCloudinary(
       bytes: file.size,
       width: naturalWidth,
       height: naturalHeight,
-      format: file.name.split(".").pop()?.toLowerCase() || "jpg",
+      format: file.name.split(".").pop()?.toLowerCase() || (kind === "video" ? "mp4" : "jpg"),
     }),
   });
 
   if (!confirmRes.ok) {
-    const raw = await confirmRes.text();
-    let body: { details?: string; error?: string } = {};
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      // keep raw
-    }
+    const raw = await confirmRes.text().catch(() => "");
     throw new Error(
-      body.details || body.error || raw || "Failed to save photo record after upload."
+      extractErrorMessage(raw, "Failed to save photo record after upload.", confirmRes.status)
     );
   }
 
-  const saved = await confirmRes.json();
-  return { media: saved.media || saved };
+  const saved = (await confirmRes.json()) as { media?: Media; warning?: string };
+  return {
+    media: saved.media || (saved as unknown as Media),
+    warning: saved.warning,
+  };
 }
 
 /** Alias for direct clarity */

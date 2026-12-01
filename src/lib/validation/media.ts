@@ -21,6 +21,8 @@ export const ALLOWED_IMAGE_EXTENSIONS = [
   "jpeg",
   "png",
   "webp",
+  "gif",
+  "bmp",
   "heic",
   "heif",
   "tiff",
@@ -29,6 +31,17 @@ export const ALLOWED_IMAGE_EXTENSIONS = [
 ] as const;
 
 export const ALLOWED_VIDEO_EXTENSIONS = ["mp4", "mov", "webm"] as const;
+
+export function inferMediaKind(fileName: string, mimeType?: string): "image" | "video" {
+  if (mimeType && mimeType.toLowerCase().startsWith("video/")) {
+    return "video";
+  }
+  const ext = fileName.split(".").pop()?.toLowerCase();
+  if (ext && ALLOWED_VIDEO_EXTENSIONS.includes(ext as (typeof ALLOWED_VIDEO_EXTENSIONS)[number])) {
+    return "video";
+  }
+  return "image";
+}
 
 export function isAllowedMediaFile(fileName: string, mimeType?: string): boolean {
   if (mimeType) {
