@@ -28,14 +28,13 @@ export default function Gallery({
   description?: string | null;
 }) {
   const [filter, setFilter] = useState<string>("All");
-  const [prevFilter, setPrevFilter] = useState<string>("All");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState<number>(12);
 
-  if (filter !== prevFilter) {
-    setPrevFilter(filter);
+  const selectFilter = useCallback((category: string) => {
+    setFilter(category);
     setVisibleCount(12);
-  }
+  }, []);
 
   const displayedPhotos = useMemo(() => livePhotos ?? [], [livePhotos]);
   const displayedCategories = useMemo(() => {
@@ -47,11 +46,11 @@ export default function Gallery({
   useEffect(() => {
     const handleCategoryFilter = (event: Event) => {
       const category = (event as CustomEvent<string>).detail;
-      if (displayedCategories.includes(category)) setFilter(category);
+      if (displayedCategories.includes(category)) selectFilter(category);
     };
     window.addEventListener("filter-category", handleCategoryFilter);
     return () => window.removeEventListener("filter-category", handleCategoryFilter);
-  }, [displayedCategories]);
+  }, [displayedCategories, selectFilter]);
 
   const filteredPhotos = filter === "All" ? displayedPhotos : displayedPhotos.filter((p) => p.category === filter);
   const photosToShow = filteredPhotos.slice(0, visibleCount);
@@ -67,16 +66,21 @@ export default function Gallery({
     setLightboxIndex((prev) => (prev !== null ? (prev - 1 + filteredPhotos.length) % filteredPhotos.length : null));
   }, [filteredPhotos.length]);
 
-  // Keyboard navigation for lightbox
+  // Keyboard navigation and background scroll lock for lightbox
   useEffect(() => {
     if (lightboxIndex === null) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeLightbox();
       if (e.key === "ArrowRight") nextImage();
       if (e.key === "ArrowLeft") prevImage();
     };
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, [lightboxIndex, nextImage, prevImage]);
 
   return (
@@ -109,7 +113,7 @@ export default function Gallery({
               <button
                 type="button"
                 key={cat}
-                onClick={() => setFilter(cat)}
+                onClick={() => selectFilter(cat)}
                 aria-pressed={filter === cat}
                 aria-label={`Filter gallery by ${cat}`}
                 className={clsx(
@@ -141,8 +145,17 @@ export default function Gallery({
                   exit={{ opacity: 0, scale: 0.95 }}
                   transition={{ duration: 0.4 }}
                   key={photo.id || idx}
-                  className="group relative cursor-pointer overflow-hidden rounded-xl bg-surface border border-border/50 hover:border-yellow/50 transition-all duration-500 shadow-xl"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View photo: ${photo.title}`}
+                  className="group relative cursor-pointer overflow-hidden rounded-xl bg-surface border border-border/50 hover:border-yellow/50 transition-all duration-500 shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow"
                   onClick={() => openLightbox(idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openLightbox(idx);
+                    }
+                  }}
                 >
                   <SafeImage
                     src={photo.image}
