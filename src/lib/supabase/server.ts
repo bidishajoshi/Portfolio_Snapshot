@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { createTimedFetch } from "@/lib/supabase/fetch";
+import { createTimedFetch, SUPABASE_FETCH_TIMEOUT_MS } from "@/lib/supabase/fetch";
 
 /**
  * Server-side Supabase client for Server Components, Server Actions, and
@@ -21,6 +21,10 @@ export async function createClient() {
     url,
     anonKey,
     {
+      db: {
+        retry: false,
+        timeout: SUPABASE_FETCH_TIMEOUT_MS,
+      },
       global: {
         fetch: createTimedFetch(),
       },

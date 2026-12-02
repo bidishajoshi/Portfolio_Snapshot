@@ -1,4 +1,4 @@
-export const SUPABASE_FETCH_TIMEOUT_MS = 3500;
+export const SUPABASE_FETCH_TIMEOUT_MS = 3000;
 
 const NETWORK_ERROR_CODES = new Set([
   "ENOTFOUND",
@@ -18,7 +18,8 @@ const NETWORK_MESSAGE_PATTERNS = [
   "etimedout",
   "timed out",
   "timeout",
-  "the operation was aborted",
+  "aborterror",
+  "was aborted",
   "could not be resolved",
   "network",
 ];
