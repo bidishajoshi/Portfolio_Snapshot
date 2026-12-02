@@ -3,8 +3,12 @@ import {
   MAX_FILE_SIZE_MB,
   isAllowedMediaFile,
   inferMediaKind,
+  extractErrorMessage,
+  titleFromFilename,
 } from "@/lib/validation/media";
 import type { MediaFolder, Media } from "@/types/database";
+
+export { extractErrorMessage, titleFromFilename };
 
 export interface UploadResult {
   media: Media;
@@ -59,27 +63,6 @@ interface CloudinaryUploadResponse {
 }
 
 const BITMAP_PROBE_MAX_BYTES = 20 * 1024 * 1024; // Avoid decoding >20 MB images in browser RAM
-
-export function extractErrorMessage(raw: string, fallback: string, status?: number): string {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return status ? `${fallback} (HTTP ${status})` : fallback;
-  }
-
-  try {
-    const parsed = JSON.parse(trimmed) as { details?: string; error?: string; message?: string };
-    const candidate = parsed.details || parsed.error || parsed.message;
-    if (candidate && candidate.trim()) return candidate.trim();
-  } catch {
-    // Non-JSON payload
-  }
-
-  if (trimmed.startsWith("<!") || trimmed.startsWith("<html")) {
-    return status ? `${fallback} (HTTP ${status})` : fallback;
-  }
-
-  return trimmed.slice(0, 200);
-}
 
 /**
  * Uploads a single file directly from the browser to Cloudinary (or Supabase Storage fallback).
@@ -375,12 +358,3 @@ export async function uploadFileToCloudinary(
 
 /** Alias for direct clarity */
 export const uploadFileDirect = uploadFileToCloudinary;
-
-/**
- * Derives a clean starting title from a raw filename:
- * IMG_8293.JPG -> "IMG 8293"
- */
-export function titleFromFilename(filename: string): string {
-  const withoutExt = filename.replace(/\.[^/.]+$/, "");
-  return withoutExt.replace(/[_-]+/g, " ").trim();
-}

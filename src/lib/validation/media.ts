@@ -43,6 +43,40 @@ export function inferMediaKind(fileName: string, mimeType?: string): "image" | "
   return "image";
 }
 
+/**
+ * Derives a clean starting title from a raw filename:
+ * IMG_8293.JPG -> "IMG 8293"
+ */
+export function titleFromFilename(filename: string): string {
+  const withoutExt = filename.replace(/\.[^/.]+$/, "");
+  return withoutExt.replace(/[_-]+/g, " ").trim();
+}
+
+/**
+ * Extracts a concise human-readable error message from API/proxy responses,
+ * stripping raw HTML error pages into clean status summaries.
+ */
+export function extractErrorMessage(raw: string, fallback: string, status?: number): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return status ? `${fallback} (HTTP ${status})` : fallback;
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed) as { details?: string; error?: string; message?: string };
+    const candidate = parsed.details || parsed.error || parsed.message;
+    if (candidate && candidate.trim()) return candidate.trim();
+  } catch {
+    // Non-JSON payload
+  }
+
+  if (trimmed.startsWith("<!") || trimmed.startsWith("<html")) {
+    return status ? `${fallback} (HTTP ${status})` : fallback;
+  }
+
+  return trimmed.slice(0, 200);
+}
+
 export function isAllowedMediaFile(fileName: string, mimeType?: string): boolean {
   if (mimeType) {
     if (mimeType.startsWith("image/") || mimeType.startsWith("video/")) {
