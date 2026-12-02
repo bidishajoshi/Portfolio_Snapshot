@@ -264,7 +264,7 @@ export default function Contact({
                     className="flex-1 py-3 px-5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-ink font-semibold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
                   >
                     <WhatsappIcon size={16} />
-                    <span>Open WhatsApp (9844437665)</span>
+                    <span>Open WhatsApp ({targetWhatsAppNumber})</span>
                   </a>
                   <button
                     type="button"
