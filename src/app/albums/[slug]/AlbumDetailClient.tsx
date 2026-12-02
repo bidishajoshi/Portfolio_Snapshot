@@ -111,12 +111,22 @@ export default function AlbumDetailClient({ album, mediaItems }: AlbumDetailClie
               const modalIdx = photosForModal.findIndex(
                 (p) => p.id === (item.id || item.cloudinary_public_id)
               );
+              const resolvedIdx = modalIdx >= 0 ? modalIdx : 0;
 
               return (
                 <div
                   key={item.cloudinary_public_id}
-                  onClick={() => setActiveModalIndex(modalIdx >= 0 ? modalIdx : 0)}
-                  className="group relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface border border-border/40 shadow-lg cursor-pointer transition-all duration-500 hover:border-cyan-glow/50 hover:shadow-2xl"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View photo: ${item.title || album.title}`}
+                  onClick={() => setActiveModalIndex(resolvedIdx)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setActiveModalIndex(resolvedIdx);
+                    }
+                  }}
+                  className="group relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-surface border border-border/40 shadow-lg cursor-pointer transition-all duration-500 hover:border-cyan-glow/50 hover:shadow-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-yellow"
                 >
                   <SafeImage
                     src={item.url}
@@ -144,6 +154,7 @@ export default function AlbumDetailClient({ album, mediaItems }: AlbumDetailClie
         {hasMore && (
           <div className="mt-12 text-center">
             <button
+              type="button"
               onClick={() => setVisibleCount((prev) => prev + 12)}
               className="px-8 py-3 rounded-full bg-surface border border-yellow/40 text-yellow hover:bg-yellow hover:text-ink font-semibold text-xs uppercase tracking-wider transition-all duration-300 shadow-lg shadow-yellow/10 hover:scale-105 cursor-pointer font-mono"
             >
