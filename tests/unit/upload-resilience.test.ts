@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createTimedFetch, isSupabaseNetworkError } from "../../src/lib/supabase/fetch.ts";
-import { inferMediaKind, isAllowedMediaFile } from "../../src/lib/validation/media.ts";
-import { extractErrorMessage, titleFromFilename } from "../../src/lib/cloudinary/upload-client.ts";
+import {
+  confirmUploadSchema,
+  extractErrorMessage,
+  inferMediaKind,
+  isAllowedMediaFile,
+  titleFromFilename,
+} from "../../src/lib/validation/media.ts";
 
 test("isSupabaseNetworkError identifies DNS, timeout, abort, and PostgREST network errors", () => {
   const timeoutErr = new DOMException("The operation was aborted due to timeout", "TimeoutError");
@@ -19,6 +24,15 @@ test("isSupabaseNetworkError identifies DNS, timeout, abort, and PostgREST netwo
     isSupabaseNetworkError({
       message: "TypeError: fetch failed",
       details: "Error: getaddrinfo ENOTFOUND eyrwzaapdhjljaxnuzek.supabase.co",
+    }),
+    true
+  );
+
+  // PostgREST AbortError when bounded timeout cancels retryable fetch
+  assert.equal(
+    isSupabaseNetworkError({
+      message: "AbortError: This operation was aborted",
+      details: "AbortError: This operation was aborted",
     }),
     true
   );
@@ -89,4 +103,27 @@ test("extractErrorMessage decodes JSON messages and strips raw HTML gateway page
   );
   assert.equal(extractErrorMessage("", "Upload error", 500), "Upload error (HTTP 500)");
   assert.equal(titleFromFilename("DSC_8293-edit.final.jpg"), "DSC 8293 edit.final");
+});
+
+test("confirmUploadSchema accepts direct Cloudinary video upload payloads", () => {
+  const result = confirmUploadSchema.safeParse({
+    storageType: "cloudinary",
+    cloudinaryPublicId: "dr-dslr/film/highlight-reel",
+    publicId: "dr-dslr/film/highlight-reel",
+    secureUrl: "https://res.cloudinary.com/ohapodix/video/upload/v1/dr-dslr/film/highlight-reel.mov",
+    resourceType: "video",
+    format: "mov",
+    bytes: 18450000,
+    duration: 42.5,
+    kind: "video",
+    folder: "film",
+    title: "Kathmandu Highlight Reel",
+  });
+
+  assert.equal(result.success, true);
+  if (result.success) {
+    assert.equal(result.data.kind, "video");
+    assert.equal(result.data.duration, 42.5);
+    assert.equal(result.data.folder, "film");
+  }
 });
