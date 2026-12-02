@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { X, Trash2, Archive } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { renameMedia, getMediaReferences, archiveMedia, deleteMedia } from "@/lib/actions/media";
 import { cloudinaryImageUrl, cloudinaryVideoUrl } from "@/lib/cloudinary/url";
 import type { Media } from "@/types/database";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function MediaDetailSheet({
   media,
@@ -18,6 +20,7 @@ export function MediaDetailSheet({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const hasDatabaseRecord = UUID_REGEX.test(media.id);
   const [title, setTitle] = useState(media.title);
   const [altText, setAltText] = useState(media.alt_text ?? "");
   const [tagsInput, setTagsInput] = useState(media.tags.join(", "));
@@ -25,7 +28,21 @@ export function MediaDetailSheet({
   const [references, setReferences] = useState<{ type: string; label: string }[] | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  useEffect(() => {
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
   const save = () => {
+    if (!hasDatabaseRecord) return;
     startTransition(async () => {
       try {
         await renameMedia({
@@ -54,7 +71,7 @@ export function MediaDetailSheet({
     startTransition(async () => {
       try {
         await deleteMedia(media.id);
-        toast.success("Photo deleted.");
+        toast.success("Media deleted.");
         onChanged();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not delete.");
@@ -63,6 +80,7 @@ export function MediaDetailSheet({
   };
 
   const archive = () => {
+    if (!hasDatabaseRecord) return;
     startTransition(async () => {
       try {
         await archiveMedia(media.id);
@@ -75,14 +93,25 @@ export function MediaDetailSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Media details for ${media.title}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
+      onClick={onClose}
+    >
       <div
         className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-sm border border-border bg-surface p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between mb-4">
-          <p className="text-sm text-stone-dim">Edit photo</p>
-          <button onClick={onClose} className="text-stone hover:text-ivory">
+          <p className="text-sm text-stone-dim">Edit media</p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close media details"
+            className="text-stone hover:text-ivory p-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+          >
             <X size={18} />
           </button>
         </div>
@@ -106,15 +135,15 @@ export function MediaDetailSheet({
 
         {/* Technical Metadata Row */}
         <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded bg-ink/50 border border-border text-xs text-stone-dim mb-4">
-          {media.bytes && (
+          {Boolean(media.bytes) && (
             <div>
               <span className="text-stone">Size:</span>{" "}
               <span className="text-cyan-glow font-mono font-medium">
-                {(media.bytes / (1024 * 1024)).toFixed(2)} MB
+                {((media.bytes ?? 0) / (1024 * 1024)).toFixed(2)} MB
               </span>
             </div>
           )}
-          {media.width && media.height && (
+          {Boolean(media.width && media.height) && (
             <div>
               <span className="text-stone">Dimensions:</span>{" "}
               <span className="text-ivory font-mono">
@@ -134,32 +163,62 @@ export function MediaDetailSheet({
           </div>
         </div>
 
+        {!hasDatabaseRecord && (
+          <div className="mb-4 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            Loaded directly from Cloudinary while Supabase is offline. Permanent deletion is available; renaming and archiving require Supabase connectivity.
+          </div>
+        )}
+
         {!confirmingDelete ? (
           <div className="flex flex-col gap-4">
-            <Input label="Name" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <Input
+              label="Name"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              disabled={!hasDatabaseRecord}
+            />
             <Input
               label="Alt text (for accessibility & SEO)"
               value={altText}
               onChange={(e) => setAltText(e.target.value)}
               placeholder="A short description of the photo"
+              disabled={!hasDatabaseRecord}
             />
             <Input
               label="Tags (comma separated)"
               value={tagsInput}
               onChange={(e) => setTagsInput(e.target.value)}
               placeholder="wedding, night, kathmandu"
+              disabled={!hasDatabaseRecord}
             />
 
             <div className="flex items-center justify-between pt-2 border-t border-border">
               <div className="flex gap-2">
-                <Button variant="secondary" size="sm" onClick={archive} disabled={isPending}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={archive}
+                  disabled={isPending || !hasDatabaseRecord}
+                >
                   <Archive size={14} /> Archive
                 </Button>
-                <Button variant="danger" size="sm" onClick={startDeleteFlow} disabled={isPending}>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={startDeleteFlow}
+                  disabled={isPending}
+                >
                   <Trash2 size={14} /> Delete
                 </Button>
               </div>
-              <Button size="sm" onClick={save} disabled={isPending || !title.trim()}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={save}
+                disabled={isPending || !title.trim() || !hasDatabaseRecord}
+              >
                 Save changes
               </Button>
             </div>
@@ -184,10 +243,10 @@ export function MediaDetailSheet({
                   Media Library without breaking anything that already uses them.
                 </p>
                 <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <Button variant="secondary" size="sm" onClick={() => setConfirmingDelete(false)}>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(false)}>
                     Cancel
                   </Button>
-                  <Button variant="secondary" size="sm" onClick={archive} disabled={isPending}>
+                  <Button type="button" variant="secondary" size="sm" onClick={archive} disabled={isPending}>
                     Archive instead
                   </Button>
                 </div>
@@ -195,13 +254,13 @@ export function MediaDetailSheet({
             ) : (
               <>
                 <p className="text-sm text-ivory">
-                  Delete “{media.title}” permanently? This removes it from Cloudinary too and can&apos;t be undone.
+                  Delete &ldquo;{media.title}&rdquo; permanently? This removes it from Cloudinary too and can&apos;t be undone.
                 </p>
                 <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <Button variant="secondary" size="sm" onClick={() => setConfirmingDelete(false)}>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(false)}>
                     Cancel
                   </Button>
-                  <Button variant="danger" size="sm" onClick={confirmDelete} disabled={isPending}>
+                  <Button type="button" variant="danger" size="sm" onClick={confirmDelete} disabled={isPending}>
                     Delete permanently
                   </Button>
                 </div>
