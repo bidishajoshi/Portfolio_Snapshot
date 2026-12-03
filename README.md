@@ -12,7 +12,7 @@ A unified, code-free content management system and cinematic portfolio: upload h
   - Full-screen responsive hero slider with Cloudinary preloaded image presets, WAI-ARIA tab semantics, and custom motion animations.
   - Interactive DSLR shutter control simulation with aperture, shutter speed, ISO controls, and WAI-ARIA accessible dialog panel.
   - Curated masonry gallery with category filters, keyboard navigation, and full-screen accessible modal lightbox dialog with background scroll lock and WAI-ARIA dialog semantics.
-  - Dedicated dynamic detail pages for Albums (`/albums/[slug]`) and Visual Stories (`/stories/[slug]`) with dynamic Next.js `generateMetadata`, OpenGraph images, and Twitter cards.
+  - Dedicated dynamic detail pages for Albums (`/albums/[slug]`) and Visual Stories (`/stories/[slug]`) with keyboard-accessible frames, accurate media modal index mapping, dynamic Next.js `generateMetadata`, OpenGraph images, and Twitter cards.
   - Interactive client testimonials carousel and accessible review submission modal with background scroll lock and Escape dismiss.
   - Responsive client experience timeline with dual-mode desktop and mobile progress indicators and step nodes.
   - Synchronized navbar, footer, and contact components reflecting real-time administrative studio brand and WhatsApp routing settings.
@@ -23,8 +23,8 @@ A unified, code-free content management system and cinematic portfolio: upload h
 - **Admin CMS (`/admin`)**:
   - Role-protected administrative dashboard backed by Supabase Auth with Row Level Security (RLS).
   - Responsive layout with desktop persistent sidebar and mobile slide-down drawer navigation.
-  - Media Library with drag-and-drop batch upload, real-time progress indicators, slug generation, metadata editing, and safe deletion.
-  - Direct Cloudinary upload with server-side HMAC-SHA1 signing and two-step verification (`/api/cloudinary/sign` & `/api/cloudinary/confirm`).
+  - Media Library with drag-and-drop batch upload, video and raw-adjacent image MIME fallback detection, bounded Supabase failover timeouts (`db.retry: false` + 3s timeout), real-time progress indicators, slug generation, accessible modal detail editing, and safe Cloudinary/database deletion.
+  - Direct Cloudinary upload with server-side HMAC-SHA1 signing, credential normalization, and two-step verification (`/api/cloudinary/sign` & `/api/cloudinary/confirm`) with graceful offline failover.
   - Full management of Albums, Visual Stories, Films, Categories, Client Inquiries, and Testimonials.
   - Real-time system health checks and database status diagnostics.
 
@@ -90,7 +90,7 @@ CRON_SECRET="your-secure-cron-secret"
 The project includes an automated test suite executed via the native Node.js test runner:
 
 ```bash
-# Run unit and integration tests (66 test cases across 13 test suites)
+# Run unit and integration tests (73 test cases across 14 test suites)
 npm test
 
 # Run TypeScript type verification
@@ -116,6 +116,7 @@ npm run build
 - `tests/unit/site-config.test.ts`: Site branding, navigation, social links, and Tailwind class merging utilities.
 - `tests/unit/slug.test.ts`: Human-readable slug generation and character sanitization.
 - `tests/unit/testimonials-reviews.test.ts`: Client review input validation, honeypot spam traps, rating bounds, and fallback normalization.
+- `tests/unit/upload-resilience.test.ts`: Supabase timed fetch/AbortError classification, video MIME fallback detection, and proxy error sanitization.
 - `tests/integration/keep-alive.test.ts`: Automated Cloudinary connectivity and resource listing.
 - `tests/integration/upload-flow.test.ts`: Direct upload signing verification and database media mapping.
 
