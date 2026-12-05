@@ -48,21 +48,19 @@ export function AdminNav({ adminName }: { adminName: string }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Lock scroll when mobile drawer is open
+  // Lock scroll when mobile drawer is open and restore original overflow on close
   useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = "hidden";
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") setMobileOpen(false);
-      };
-      window.addEventListener("keydown", onKeyDown);
-      return () => {
-        document.body.style.overflow = "";
-        window.removeEventListener("keydown", onKeyDown);
-      };
-    } else {
-      document.body.style.overflow = "";
-    }
+    if (!mobileOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [mobileOpen]);
 
   const currentItem = NAV_ITEMS.find((item) =>
@@ -93,6 +91,9 @@ export function AdminNav({ adminName }: { adminName: string }) {
       {/* Mobile Slide-down Drawer */}
       {mobileOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Admin navigation menu"
           className="md:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm"
           onClick={() => setMobileOpen(false)}
         >
