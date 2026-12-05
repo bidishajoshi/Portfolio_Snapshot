@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isSupabaseNetworkError } from "@/lib/supabase/fetch";
 import type { Testimonial } from "@/types/database";
 
 export interface PublicReviewInput {
@@ -46,14 +47,20 @@ export async function submitPublicReview(input: PublicReviewInput) {
 
   const supabase = createAdminClient();
 
-  // 3. Simple rate-limiting / duplicate check: check if same email submitted a review in last 60 seconds
-  const { data: recent } = await supabase
+  // 3. Rate-limiting / duplicate check within last 60 seconds
+  const { data: recent, error: recentError } = await supabase
     .from("testimonials")
     .select("id, created_at")
     .eq("email", email)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+
+  if (recentError && isSupabaseNetworkError(recentError)) {
+    throw new Error(
+      "Review service is temporarily unavailable while reconnecting to the database. Please try again shortly."
+    );
+  }
 
   if (recent && recent.created_at) {
     const elapsedMs = Date.now() - new Date(recent.created_at).getTime();
@@ -75,6 +82,11 @@ export async function submitPublicReview(input: PublicReviewInput) {
 
   if (error) {
     console.error("SUBMIT REVIEW ERROR:", error);
+    if (isSupabaseNetworkError(error)) {
+      throw new Error(
+        "Review service is temporarily unavailable while reconnecting to the database. Please try again shortly."
+      );
+    }
     throw new Error(error.message || "Could not submit review. Please try again.");
   }
 
@@ -89,14 +101,22 @@ export async function submitPublicReview(input: PublicReviewInput) {
 
 export async function listTestimonialsAdmin(): Promise<Testimonial[]> {
   await requireAdmin();
-  const supabase = createAdminClient();
-  const { data, error } = await supabase
-    .from("testimonials")
-    .select("*")
-    .order("created_at", { ascending: false });
+  try {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from("testimonials")
+      .select("*")
+      .order("created_at", { ascending: false });
 
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as Testimonial[];
+    if (error) {
+      console.warn("listTestimonialsAdmin warning:", error.message);
+      return [];
+    }
+    return (data ?? []) as unknown as Testimonial[];
+  } catch (err) {
+    console.warn("listTestimonialsAdmin offline fallback:", err);
+    return [];
+  }
 }
 
 export async function toggleTestimonialPublished(id: string, published: boolean) {
