@@ -48,13 +48,14 @@ export default function Testimonials({
   // Lock background scroll and listen for Escape key when review modal is open
   useEffect(() => {
     if (!isModalOpen) return;
+    const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsModalOpen(false);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = originalOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [isModalOpen]);
@@ -252,11 +253,15 @@ export default function Testimonials({
       {/* Cute, Compact Modal for Review Submission */}
       <AnimatePresence>
         {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+            onClick={() => setIsModalOpen(false)}
+          >
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-label="Share Client Review"
+              onClick={(e) => e.stopPropagation()}
               initial={{ opacity: 0, scale: 0.9, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 15 }}
@@ -344,10 +349,11 @@ export default function Testimonials({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-stone mb-1 font-semibold">
+                    <label htmlFor="review-name" className="block text-[11px] uppercase tracking-wider text-stone mb-1 font-semibold">
                       Your Name *
                     </label>
                     <input
+                      id="review-name"
                       type="text"
                       required
                       placeholder="e.g. Sarah Jenkins"
@@ -358,10 +364,11 @@ export default function Testimonials({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-stone mb-1 font-semibold">
+                    <label htmlFor="review-email" className="block text-[11px] uppercase tracking-wider text-stone mb-1 font-semibold">
                       Email Address *
                     </label>
                     <input
+                      id="review-email"
                       type="email"
                       required
                       placeholder="name@example.com"
@@ -372,10 +379,11 @@ export default function Testimonials({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-stone mb-1 font-semibold">
+                    <label htmlFor="review-body" className="block text-[11px] uppercase tracking-wider text-stone mb-1 font-semibold">
                       Short Review *
                     </label>
                     <textarea
+                      id="review-body"
                       required
                       rows={3}
                       placeholder="Share a few words about your shoot..."
